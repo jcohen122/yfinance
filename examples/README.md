@@ -39,3 +39,45 @@ variables = build_variables(ohlcv_dataframe, sma_windows=(20, 50, 200))
 corr = correlation_matrix(variables, method="pearson", on="change")
 print(sma_correlations(corr))
 ```
+
+## `bulk_fundamentals.py`
+
+Bulk download of fundamentals (balance sheet, income statement, cash flow) for
+thousands of tickers into a single wide table: one row per
+`(Symbol, Metric, period_ending)`, one column per reported field in
+snake_case. `Metric` is the period index — 0 is the most recent period.
+
+```bash
+pip install yfinance pandas openpyxl
+
+# a few tickers
+python examples/bulk_fundamentals.py AAPL MSFT --out out.xlsx
+
+# thousands, from a text file (one symbol per line)
+python examples/bulk_fundamentals.py --tickers-file symbols.txt --out bs.xlsx
+
+# reuse the symbols and column layout of a previous workbook
+python examples/bulk_fundamentals.py --from-excel old.xlsx --columns-like old.xlsx \
+    --legacy-names --resume --out new.xlsx
+
+# quarterly cash flow instead of the annual balance sheet
+python examples/bulk_fundamentals.py --tickers-file symbols.txt \
+    --statement cashflow --freq quarterly --out cf.xlsx
+```
+
+Key behaviour:
+
+- **Resumable.** Every ticker is appended to `<out>.jsonl` as soon as it
+  completes. If the run dies (rate limit, network, Ctrl-C), rerun with
+  `--resume` and only the missing symbols are fetched.
+- **Retries** with exponential backoff per ticker (`--retries`), plus
+  `--sleep` between tickers. Yahoo throttles bulk scraping hard; keep
+  `--workers` at 1-4.
+- **Failures are recorded**, not fatal: `<out>.errors.csv` lists every symbol
+  that errored or returned nothing.
+- **Duplicates dropped** on `(Symbol, period_ending)`.
+- `--legacy-names` maps renamed fields back to the older yfinance names
+  (`net_ppe` → `plant_property_equipment_net`, `current_assets` →
+  `total_current_assets`, `inventory` → `inventories`, `stockholders_equity` →
+  `total_common_equity`, ...) so new runs land in the same columns as older
+  exports; `--columns-like FILE` keeps that file's column order.
